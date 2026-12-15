@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useAuth } from '../lib/auth'
+import { readableAuthError } from '../lib/auth/provider'
 
 type AuthMode = 'sign-in' | 'sign-up'
 
@@ -22,6 +23,24 @@ export default function AccountButton() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [signedInMessage, setSignedInMessage] = useState('')
+  const previousUserRef = useRef(user)
+
+  useEffect(() => {
+    const previousUser = previousUserRef.current
+    previousUserRef.current = user
+    if (open && user && !previousUser) {
+      const identity = user.email || user.user_metadata?.user_name || user.user_metadata?.preferred_username || 'your account'
+      setSignedInMessage(`Signed in as ${identity}`)
+      setOpen(false)
+    }
+  }, [open, user])
+
+  useEffect(() => {
+    if (!signedInMessage) return
+    const timer = window.setTimeout(() => setSignedInMessage(''), 3000)
+    return () => window.clearTimeout(timer)
+  }, [signedInMessage])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -38,7 +57,7 @@ export default function AccountButton() {
         setNotice('Check your email for a confirmation link to finish creating your account.')
       }
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : 'Authentication request failed.')
+      setError(readableAuthError(actionError).message)
     } finally {
       setBusy(false)
     }
@@ -51,7 +70,7 @@ export default function AccountButton() {
       const result = await signInWithOAuth('github')
       if (result.error) setError(result.error.message)
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : 'GitHub sign-in failed.')
+      setError(readableAuthError(actionError).message)
     } finally {
       setBusy(false)
     }
@@ -65,7 +84,7 @@ export default function AccountButton() {
       if (result.error) setError(result.error.message)
       else setOpen(false)
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : 'Sign out failed.')
+      setError(readableAuthError(actionError).message)
     } finally {
       setBusy(false)
     }
@@ -73,6 +92,11 @@ export default function AccountButton() {
 
   return (
     <>
+      {signedInMessage && (
+        <span className="account-signed-in-message" role="status" aria-live="polite">
+          {signedInMessage}
+        </span>
+      )}
       <Button
         aria-label={user?.email ? `Account: ${user.email}` : 'Account'}
         className="icon-button account-trigger"
@@ -147,9 +171,17 @@ export default function AccountButton() {
                 disabled={!isConfigured || busy}
                 onClick={() => void continueWithGitHub()}
                 type="button"
-                variant="outline"
+                variant="secondary"
               >
-                {busy ? 'Please wait…' : 'Continue with GitHub'}
+                <svg
+                  aria-hidden="true"
+                  className="github-mark"
+                  fill="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path d="M12 .7A11.3 11.3 0 0 0 8.43 22.72c.57.1.78-.24.78-.54v-2.09c-3.18.69-3.85-1.35-3.85-1.35-.52-1.32-1.27-1.67-1.27-1.67-1.04-.71.08-.7.08-.7 1.15.08 1.75 1.18 1.75 1.18 1.02 1.74 2.67 1.24 3.32.95.1-.74.4-1.24.72-1.52-2.54-.29-5.21-1.27-5.21-5.65 0-1.25.44-2.27 1.18-3.07-.12-.29-.51-1.45.11-3.03 0 0 .96-.31 3.14 1.17A10.9 10.9 0 0 1 12 6.04c.97 0 1.94.13 2.84.38 2.18-1.48 3.14-1.17 3.14-1.17.63 1.58.23 2.74.12 3.03.73.8 1.17 1.82 1.17 3.07 0 4.39-2.68 5.36-5.23 5.65.41.35.78 1.05.78 2.12v3.06c0 .3.21.65.79.54A11.3 11.3 0 0 0 12 .7Z" />
+                </svg>
+                <span>{busy ? 'Connecting…' : 'Continue with GitHub'}</span>
               </Button>
               <p className="auth-mode-switch">
                 {mode === 'sign-in' ? 'New to Karacter Hub?' : 'Already have an account?'}{' '}

@@ -884,7 +884,7 @@ function App() {
               >
                 <SheetHeader className="drawer-heading">
                   <div className="drawer-title-row">
-                    <div className="brand-mark" aria-hidden="true">K</div>
+                    <img className="brand-mark brand-logo" src="/favicon.png" alt="" aria-hidden="true" />
                     <div>
                       <SheetTitle>Explorer</SheetTitle>
                       <SheetDescription>Project files</SheetDescription>
@@ -930,7 +930,7 @@ function App() {
           )}
 
           <a className="wordmark" href="/" aria-label="Karacter Hub home">
-            <span className="brand-mark" aria-hidden="true">K</span>
+            <img className="brand-mark brand-logo" src="/favicon.png" alt="" aria-hidden="true" />
             <span>karacter<span className="wordmark-muted">hub</span></span>
           </a>
           {activeProject && (
@@ -1143,7 +1143,7 @@ function App() {
       ) : (
         <main className="empty-state">
           <div className="empty-state-content">
-            <div className="brand-mark empty-state-mark" aria-hidden="true">K</div>
+            <img className="brand-mark brand-logo empty-state-mark" src="/favicon.png" alt="" aria-hidden="true" />
             <h1>Welcome to Karacter Hub</h1>
             <p>Create a project or open one saved on this device.</p>
             {fileError && <p className="empty-state-error" role="alert">{fileError}</p>}

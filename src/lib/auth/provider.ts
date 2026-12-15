@@ -7,6 +7,16 @@ export type AuthResult = {
   session?: AuthSession | null
 }
 
+export function readableAuthError(error: unknown): Error {
+  if (error instanceof Error) {
+    if (/signups? not allowed/i.test(error.message)) {
+      return new Error('New sign-ups are currently disabled.')
+    }
+    return error
+  }
+  return new Error(typeof error === 'string' ? error : 'Authentication failed.')
+}
+
 export interface AuthProvider {
   readonly isConfigured: boolean
   getSession(): Promise<AuthSession | null>
@@ -57,13 +67,13 @@ export class SupabaseAuthProvider implements AuthProvider {
   async signInWithPassword(email: string, password: string): Promise<AuthResult> {
     const client = await this.getClient()
     const { data, error } = await client.auth.signInWithPassword({ email, password })
-    return { error, session: data.session }
+    return { error: error ? readableAuthError(error) : null, session: data.session }
   }
 
   async signUpWithPassword(email: string, password: string): Promise<AuthResult> {
     const client = await this.getClient()
     const { data, error } = await client.auth.signUp({ email, password })
-    return { error, session: data.session }
+    return { error: error ? readableAuthError(error) : null, session: data.session }
   }
 
   async signInWithOAuth(provider: 'github'): Promise<AuthResult> {
@@ -72,18 +82,29 @@ export class SupabaseAuthProvider implements AuthProvider {
       provider,
       options: { redirectTo: window.location.origin },
     })
-    return { error }
+    return { error: error ? readableAuthError(error) : null }
   }
 
   async signOut(): Promise<AuthResult> {
     const client = await this.getClient()
     const { error } = await client.auth.signOut()
-    return { error }
+    return { error: error ? readableAuthError(error) : null }
   }
 
   async onAuthStateChange(callback: (session: AuthSession | null) => void): Promise<() => void> {
     const client = await this.getClient()
-    const { data } = client.auth.onAuthStateChange((_event, session) => callback(session))
+    const { data } = client.auth.onAuthStateChange((_event, session) => {
+      if (session) {
+        const url = new URL(window.location.href)
+        const authParameters = ['code', 'access_token', 'refresh_token', 'expires_at', 'expires_in', 'token_type', 'provider_token', 'error', 'error_code', 'error_description']
+        authParameters.forEach((parameter) => url.searchParams.delete(parameter))
+        if (url.hash.includes('access_token') || url.hash.includes('refresh_token') || url.hash.includes('error')) {
+          url.hash = ''
+        }
+        window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`)
+      }
+      callback(session)
+    })
     return () => data.subscription.unsubscribe()
   }
 }

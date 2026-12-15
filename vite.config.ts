@@ -18,6 +18,13 @@ export default defineConfig({
         display: "standalone",
         background_color: "#0b0b0f",
         theme_color: "#0b0b0f",
+        icons: [
+          {
+            src: "/favicon.png",
+            sizes: "512x512",
+            type: "image/png",
+          },
+        ],
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2,wasm,webmanifest}"],
