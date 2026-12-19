@@ -2,13 +2,45 @@ import { useEffect, useRef, useState } from 'react'
 import type { Terminal as XTerm } from '@xterm/xterm'
 import { commandRegistry, createShellFileSystem, executeCommand, resolvePath } from '../lib/shell'
 import type { ShellContext } from '../lib/shell'
+import { useAuth } from '../lib/auth'
+import {
+  createOrResumeSandbox,
+  getSandboxStatus,
+  killSandbox,
+  streamExec,
+  pushFiles,
+} from '../lib/cloud'
+import type { SandboxStatus } from '../lib/cloud'
+import { listDir, readFile } from '../lib/fs'
 
 type TerminalPanelProps = {
   project: string
 }
 
+type ExecutionMode = 'local' | 'cloud'
+
 function normalizeTerminalOutput(text: string): string {
   return text.replace(/\r?\n/g, '\r\n')
+}
+
+async function collectProjectFiles(project: string): Promise<Array<{ path: string; contents: string }>> {
+  const files: Array<{ path: string; contents: string }> = []
+
+  async function walk(dir: string, prefix: string) {
+    const entries = await listDir(dir)
+    for (const entry of entries) {
+      const entryPath = prefix ? `${prefix}/${entry.name}` : entry.name
+      if (entry.kind === 'directory') {
+        await walk(entry.path, entryPath)
+      } else {
+        const contents = await readFile(entry.path)
+        files.push({ path: entryPath, contents })
+      }
+    }
+  }
+
+  await walk(project, '')
+  return files
 }
 
 export default function TerminalPanel({ project }: TerminalPanelProps) {
@@ -21,7 +53,21 @@ export default function TerminalPanel({ project }: TerminalPanelProps) {
   const historyIndexRef = useRef(0)
   const processingRef = useRef(false)
   const inputHandlerRef = useRef<(data: string) => void>(() => {})
+  const modeRef = useRef<ExecutionMode>('local')
+  const sandboxStatusRef = useRef<SandboxStatus | null>(null)
   const [ctrlActive, setCtrlActive] = useState(false)
+  const [mode, setMode] = useState<ExecutionMode>('local')
+  const [sandboxStatus, setSandboxStatus] = useState<SandboxStatus | null>(null)
+  const [cloudError, setCloudError] = useState('')
+  const { session, user, isConfigured } = useAuth()
+
+  useEffect(() => {
+    modeRef.current = mode
+  }, [mode])
+
+  useEffect(() => {
+    sandboxStatusRef.current = sandboxStatus
+  }, [sandboxStatus])
 
   useEffect(() => {
     let cancelled = false
@@ -83,7 +129,8 @@ export default function TerminalPanel({ project }: TerminalPanelProps) {
         const writePrompt = () => {
           const current = contextRef.current
           if (!current) return
-          terminal?.write(`\x1b[38;5;141m${current.cwd}\x1b[0m \x1b[38;5;114m$\x1b[0m `)
+          const modeIndicator = modeRef.current === 'cloud' ? '\x1b[38;5;214m[cloud]\x1b[0m ' : ''
+          terminal?.write(`${modeIndicator}\x1b[38;5;141m${current.cwd}\x1b[0m \x1b[38;5;114m$\x1b[0m `)
         }
 
         const redrawInput = () => {
@@ -97,6 +144,10 @@ export default function TerminalPanel({ project }: TerminalPanelProps) {
         async function completeInput() {
           const current = contextRef.current
           if (!current || !terminal) return
+          if (modeRef.current === 'cloud') {
+            terminal.write('\x07')
+            return
+          }
           const input = inputRef.current
           const tokenStart = Math.max(input.lastIndexOf(' '), input.lastIndexOf('\t')) + 1
           const token = input.slice(tokenStart)
@@ -136,7 +187,7 @@ export default function TerminalPanel({ project }: TerminalPanelProps) {
           }
         }
 
-        async function submitCommand() {
+        async function submitLocalCommand() {
           const line = inputRef.current
           inputRef.current = ''
           inputCursorRef.current = 0
@@ -149,6 +200,73 @@ export default function TerminalPanel({ project }: TerminalPanelProps) {
             processingRef.current = false
           }
           writePrompt()
+        }
+
+        async function submitCloudCommand() {
+          const line = inputRef.current
+          inputRef.current = ''
+          inputCursorRef.current = 0
+          terminal?.write('\r\n')
+          if (!line.trim()) {
+            writePrompt()
+            return
+          }
+
+          if (!user || !session) {
+            terminal?.write('\x1b[31mCloud mode requires sign-in.\x1b[0m\r\n')
+            writePrompt()
+            return
+          }
+
+          historyRef.current.push(line)
+          historyIndexRef.current = historyRef.current.length
+          processingRef.current = true
+
+          try {
+            let status = sandboxStatusRef.current
+            if (!status || status.status !== 'running') {
+              terminal?.write('\x1b[38;5;214mStarting cloud sandbox...\x1b[0m\r\n')
+              status = await createOrResumeSandbox(session, project)
+              setSandboxStatus(status)
+              sandboxStatusRef.current = status
+
+              terminal?.write('\x1b[38;5;214mSyncing project files...\x1b[0m\r\n')
+              const files = await collectProjectFiles(project)
+              await pushFiles(session, project, files)
+            }
+
+            const current = contextRef.current
+            const cwd = current?.cwd ?? '/'
+
+            for await (const event of streamExec(session, project, line, cwd)) {
+              if (event.type === 'stdout') {
+                terminal?.write(normalizeTerminalOutput(event.text))
+              } else if (event.type === 'stderr') {
+                terminal?.write(`\x1b[31m${normalizeTerminalOutput(event.text)}\x1b[0m`)
+              } else if (event.type === 'error') {
+                terminal?.write(`\x1b[31mError: ${event.message}\x1b[0m\r\n`)
+              } else if (event.type === 'exit') {
+                if (event.code !== 0) {
+                  terminal?.write(`\x1b[38;5;214m[exit code: ${event.code}]\x1b[0m\r\n`)
+                }
+              }
+            }
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'Cloud execution failed'
+            terminal?.write(`\x1b[31m${message}\x1b[0m\r\n`)
+            setCloudError(message)
+          } finally {
+            processingRef.current = false
+            writePrompt()
+          }
+        }
+
+        async function submitCommand() {
+          if (modeRef.current === 'cloud') {
+            await submitCloudCommand()
+          } else {
+            await submitLocalCommand()
+          }
         }
 
         inputHandlerRef.current = (data) => {
@@ -200,7 +318,7 @@ export default function TerminalPanel({ project }: TerminalPanelProps) {
         dataSubscription = terminal.onData((data) => inputHandlerRef.current(data))
         resizeObserver = new ResizeObserver(() => fitAddon.fit())
         resizeObserver.observe(hostRef.current)
-        terminal.write('Karacter Hub local shell\r\n')
+        terminal.write('Karacter Hub shell\r\n')
         writePrompt()
       } catch (error) {
         if (!cancelled && hostRef.current) {
@@ -220,7 +338,61 @@ export default function TerminalPanel({ project }: TerminalPanelProps) {
       terminalRef.current = null
       contextRef.current = null
     }
-  }, [project])
+  }, [project, user, session])
+
+  async function handleModeToggle(newMode: ExecutionMode) {
+    if (newMode === 'cloud') {
+      if (!isConfigured) {
+        setCloudError('Authentication is not configured. Add Supabase environment variables.')
+        return
+      }
+      if (!user || !session) {
+        setCloudError('Sign in to use cloud execution.')
+        return
+      }
+      if (!navigator.onLine) {
+        setCloudError('Cloud mode requires an internet connection.')
+        return
+      }
+      setCloudError('')
+
+      try {
+        const status = await getSandboxStatus(session, project)
+        setSandboxStatus(status)
+        sandboxStatusRef.current = status
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to get sandbox status'
+        setCloudError(message)
+      }
+    } else {
+      setCloudError('')
+    }
+    setMode(newMode)
+    modeRef.current = newMode
+
+    if (terminalRef.current && contextRef.current) {
+      const terminal = terminalRef.current
+      terminal.write('\r\n')
+      const modeIndicator = newMode === 'cloud' ? '\x1b[38;5;214m[cloud]\x1b[0m ' : ''
+      terminal.write(`${modeIndicator}\x1b[38;5;141m${contextRef.current.cwd}\x1b[0m \x1b[38;5;114m$\x1b[0m `)
+      terminal.write(inputRef.current)
+    }
+  }
+
+  async function handleStopSandbox() {
+    if (!session) return
+    try {
+      await killSandbox(session, project)
+      setSandboxStatus({ status: 'stopped' })
+      sandboxStatusRef.current = { status: 'stopped' }
+      if (terminalRef.current) {
+        terminalRef.current.write('\r\n\x1b[38;5;214mSandbox stopped.\x1b[0m\r\n')
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to stop sandbox'
+      setCloudError(message)
+    }
+  }
 
   function focusTerminal() {
     terminalRef.current?.focus()
@@ -250,6 +422,48 @@ export default function TerminalPanel({ project }: TerminalPanelProps) {
 
   return (
     <div className="terminal-main">
+      <div className="terminal-mode-bar">
+        <div className="terminal-mode-toggle" role="tablist" aria-label="Execution mode">
+          <button
+            className={`terminal-mode-button${mode === 'local' ? ' is-active' : ''}`}
+            onClick={() => void handleModeToggle('local')}
+            role="tab"
+            aria-selected={mode === 'local'}
+            type="button"
+          >
+            Local
+          </button>
+          <button
+            className={`terminal-mode-button${mode === 'cloud' ? ' is-active' : ''}`}
+            onClick={() => void handleModeToggle('cloud')}
+            role="tab"
+            aria-selected={mode === 'cloud'}
+            type="button"
+          >
+            Cloud
+          </button>
+        </div>
+        {mode === 'cloud' && (
+          <div className="terminal-cloud-status">
+            {sandboxStatus?.status === 'running' ? (
+              <>
+                <span className="terminal-status-dot is-running" />
+                <span>Sandbox running</span>
+                <button
+                  className="terminal-stop-button"
+                  onClick={() => void handleStopSandbox()}
+                  type="button"
+                >
+                  Stop
+                </button>
+              </>
+            ) : (
+              <span className="terminal-status-offline">Sandbox stopped</span>
+            )}
+          </div>
+        )}
+      </div>
+      {cloudError && <div className="terminal-cloud-error" role="alert">{cloudError}</div>}
       <div
         aria-label="Terminal input"
         className="terminal-xterm"
