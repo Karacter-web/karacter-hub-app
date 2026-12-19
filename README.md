@@ -32,6 +32,53 @@ terminal, or console. To enable email/password and GitHub sign-in:
 4. Restart `npm run dev`. Without both variables, Karacter Hub remains signed
    out and works locally without authentication errors.
 
+## Cloud execution (E2B)
+
+Karacter Hub can optionally execute commands in a cloud sandbox powered by
+[E2B](https://e2b.dev). Cloud execution requires sign-in and an internet
+connection. Local mode works fully offline.
+
+### Setup
+
+1. Create an E2B account and get an API key.
+2. Set the following environment variables (server-side only, never prefix
+   with `VITE_`):
+   - `E2B_API_KEY` — your E2B API key
+   - `SUPABASE_URL` — your Supabase project URL
+   - `SUPABASE_ANON_KEY` — your Supabase anon key
+   - `SUPABASE_SERVICE_ROLE_KEY` — your Supabase service role key (keep this
+     secret; it bypasses Row Level Security)
+3. Run the Supabase migration to create the usage tracking table:
+   ```bash
+   supabase db push
+   ```
+   or apply `supabase/migrations/001_create_usage_table.sql` manually.
+4. Deploy to Vercel. The `/api` directory contains serverless functions that
+   handle sandbox lifecycle, command execution, and file sync.
+
+### How it works
+
+- **Sandbox lifecycle**: One sandbox per user per project. Sandboxes idle-out
+  after 10 minutes and have a hard 1-hour lifetime cap.
+- **Command execution**: Commands sent to `/api/exec` run in the E2B sandbox
+  with a 30-second timeout and 64 KiB output cap. Output streams back via
+  server-sent events.
+- **File sync**: Project files are pushed to the sandbox on start. Changes can
+  be pulled back via `/api/files`.
+- **Usage limits**: Each user gets 100 commands and 3600 sandbox-seconds per
+  day, tracked in the `usage` table with Row Level Security.
+
+### Environment variables
+
+| Variable | Side | Description |
+|----------|------|-------------|
+| `VITE_SUPABASE_URL` | Client | Supabase project URL |
+| `VITE_SUPABASE_ANON_KEY` | Client | Supabase anon key |
+| `SUPABASE_URL` | Server | Supabase project URL |
+| `SUPABASE_ANON_KEY` | Server | Supabase anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server | Supabase service role key (secret) |
+| `E2B_API_KEY` | Server | E2B API key (secret) |
+
 ## Running JavaScript
 
 Use `run <file.js>` to execute a project JavaScript file in an isolated

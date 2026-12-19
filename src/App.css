@@ -643,6 +643,95 @@
   color: #e8e9ed;
 }
 
+.terminal-mode-bar {
+  display: flex;
+  min-height: 32px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid #222328;
+  padding: 0 12px;
+}
+
+.terminal-mode-toggle {
+  display: flex;
+  gap: 2px;
+  border: 1px solid #35363e;
+  border-radius: 6px;
+  background: #1b1c20;
+  padding: 2px;
+}
+
+.terminal-mode-button {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 3px 12px;
+  color: #81838d;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  transition: background 0.15s, color 0.15s;
+}
+
+.terminal-mode-button:hover {
+  color: #bfc0c8;
+}
+
+.terminal-mode-button.is-active {
+  background: #2a2438;
+  color: #e8e9ed;
+}
+
+.terminal-cloud-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--shell-muted);
+  font-size: 10px;
+}
+
+.terminal-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #5f616b;
+}
+
+.terminal-status-dot.is-running {
+  background: #79bf97;
+  box-shadow: 0 0 4px rgb(121 191 151 / 60%);
+}
+
+.terminal-status-offline {
+  color: var(--shell-subtle);
+}
+
+.terminal-stop-button {
+  border: 1px solid #35363e;
+  border-radius: 4px;
+  background: #1b1c20;
+  padding: 2px 8px;
+  color: #fca5a5;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+}
+
+.terminal-stop-button:hover {
+  border-color: #f87171;
+  background: #2a1a1a;
+}
+
+.terminal-cloud-error {
+  border-bottom: 1px solid #3a2a2a;
+  background: #1a1212;
+  padding: 4px 12px;
+  color: #fca5a5;
+  font-size: 11px;
+}
+
 .console-body {
   min-height: 0;
   flex: 1;
