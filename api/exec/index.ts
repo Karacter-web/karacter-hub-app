@@ -2,7 +2,8 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { verifyRequest, sendError } from '../lib/auth'
 import { getSandboxHandle } from '../lib/e2b'
 import { createClient } from '@supabase/supabase-js'
-import { checkDailyLimits, recordCommand } from '../lib/usage'
+import { requireUsage } from '../lib/usage'
+import { startBackgroundProcess } from '../lib/processes'
 
 const COMMAND_TIMEOUT_MS = 30_000
 const MAX_OUTPUT_BYTES = 64 * 1024
@@ -38,18 +39,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'project query parameter is required' })
     }
 
-    const limits = await checkDailyLimits(supabase, user.id)
-    if (!limits.allowed) {
-      return res.status(429).json({ error: limits.reason })
+    const { command, cwd, background } = req.body as {
+      command: string
+      cwd?: string
+      background?: boolean
     }
-
-    const { command, cwd } = req.body as { command: string; cwd?: string }
     if (!command || typeof command !== 'string') {
       return res.status(400).json({ error: 'command is required' })
+    }
+    if (background !== undefined && typeof background !== 'boolean') {
+      return res.status(400).json({ error: 'background must be a boolean' })
     }
 
     const sandbox = await getSandboxHandle(user.id, projectId)
     const workdir = cwd && cwd.startsWith('/') ? `/home/user/project${cwd}` : '/home/user/project'
+
+    if (background) {
+      const processRecord = await startBackgroundProcess(
+        sandbox,
+        command,
+        workdir,
+        () => requireUsage(supabase, user.id, 1, 0),
+      )
+      return res.status(202).json({ pid: processRecord.pid, status: processRecord.status })
+    }
+
+    await requireUsage(supabase, user.id, 1, 0)
 
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -75,18 +90,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     try {
-      const result = await Promise.race([
-        sandbox.commands.run(command, {
-          cwd: workdir,
-          onStdout: (data: string) => appendOutput('stdout', data),
-          onStderr: (data: string) => appendOutput('stderr', data),
-        }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Command timed out')), COMMAND_TIMEOUT_MS),
-        ),
-      ])
+      const result = await sandbox.commands.run(command, {
+        cwd: workdir,
+        timeoutMs: COMMAND_TIMEOUT_MS,
+        retainOutput: false,
+        onStdout: (data: string) => appendOutput('stdout', data),
+        onStderr: (data: string) => appendOutput('stderr', data),
+      })
 
-      await recordCommand(supabase, user.id)
       if (!outputLimitReached) {
         send('exit', { code: result.exitCode })
       }

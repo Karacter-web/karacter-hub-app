@@ -17,10 +17,14 @@ available, with IndexedDB as a fallback. The production PWA service worker
 caches the app shell and bundled assets for offline use after the first visit.
 The terminal is a local shell emulator; it does not run system processes.
 
-## Optional authentication
+## Authentication
 
-Authentication is optional and does not gate local projects, the editor,
-terminal, or console. To enable email/password and GitHub sign-in:
+Karacter Hub requires a Supabase session to open the workspace. Email/password
+and GitHub sign-in are available. A cached session continues to work offline,
+and network failures do not clear it. Project files remain on-device and are
+not deleted when you sign out.
+
+To enable authentication:
 
 1. Copy `.env.example` to `.env.local`.
 2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from your Supabase
@@ -29,8 +33,23 @@ terminal, or console. To enable email/password and GitHub sign-in:
 3. Enable Email and GitHub providers in Supabase Auth. For GitHub OAuth, set
    the Supabase callback URL in your GitHub OAuth app and allow your app's
    origin in Supabase's redirect URL settings.
-4. Restart `npm run dev`. Without both variables, Karacter Hub remains signed
-   out and works locally without authentication errors.
+4. Restart `npm run dev`. Without both variables, the full-screen sign-in
+   screen explains that authentication is not configured; add them to enable
+   the workspace.
+
+## Project templates
+
+The **New Project** dialog opens a template picker instead of creating an empty
+folder. Templates are defined in `src/lib/templates` and written into the new
+project's virtual filesystem:
+
+- Vite + React + TypeScript
+- Plain Node script
+- Static HTML/CSS/JS
+- Blank (includes a README so the file tree is never empty)
+
+**Import from GitHub (coming soon)** is shown as a disabled option. Existing
+projects, the local filesystem, editor, and local shell are unchanged.
 
 ## Cloud execution (E2B)
 
@@ -48,13 +67,16 @@ connection. Local mode works fully offline.
    - `SUPABASE_ANON_KEY` — your Supabase anon key
    - `SUPABASE_SERVICE_ROLE_KEY` — your Supabase service role key (keep this
      secret; it bypasses Row Level Security)
-3. Run the Supabase migration to create the usage tracking table:
+3. Run the Supabase migrations to create the usage tracking table and the
+   atomic usage consumer:
    ```bash
    supabase db push
    ```
-   or apply `supabase/migrations/001_create_usage_table.sql` manually.
+   or apply `supabase/migrations/001_create_usage_table.sql` and
+   `supabase/migrations/002_consume_usage.sql` manually.
 4. Deploy to Vercel. The `/api` directory contains serverless functions that
-   handle sandbox lifecycle, command execution, and file sync.
+   handle sandbox lifecycle, command execution, file sync, and background
+   processes.
 
 ### How it works
 
@@ -62,11 +84,27 @@ connection. Local mode works fully offline.
   after 10 minutes and have a hard 1-hour lifetime cap.
 - **Command execution**: Commands sent to `/api/exec` run in the E2B sandbox
   with a 30-second timeout and 64 KiB output cap. Output streams back via
-  server-sent events.
+  server-sent events. The function has a 300-second Vercel `maxDuration`
+  (the current Hobby maximum; Pro/Enterprise can use a higher plan limit).
+- **Background processes**: Send `background: true` to `/api/exec` to receive
+  a process ID. Use `GET /api/processes?project=<project>` to list processes,
+  `GET /api/processes/logs?project=<project>&pid=<pid>` to stream logs as SSE,
+  and `DELETE /api/processes?project=<project>&pid=<pid>` to kill one. A
+  sandbox can have at most three running processes.
 - **File sync**: Project files are pushed to the sandbox on start. Changes can
   be pulled back via `/api/files`.
 - **Usage limits**: Each user gets 100 commands and 3600 sandbox-seconds per
-  day, tracked in the `usage` table with Row Level Security.
+  day, tracked in the `usage` table with Row Level Security. The service-role
+  RPC `consume_usage` atomically increments both counters only when the
+  result remains within both caps; once either cap is reached, further
+  consumption is refused. Commands are counted when accepted by
+  `/api/exec`.
+- **Sandbox-second metering**: Seconds are measured from sandbox creation
+  until it is killed or its idle/lifetime expiration is detected. The first
+  second is reserved at creation, subsequent whole seconds are consumed as
+  elapsed time is metered, and the final partial second is rounded up.
+  Expiration is capped at the 10-minute idle or 1-hour lifetime deadline.
+  Local mode and offline behavior are unchanged.
 
 ### Environment variables
 

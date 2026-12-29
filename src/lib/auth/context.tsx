@@ -17,6 +17,8 @@ export function AuthProviderBoundary({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [initializationError, setInitializationError] = useState<string | null>(null)
   const sessionRef = useRef<AuthSession | null>(null)
+  const signedOutRef = useRef(false)
+  const signOutInProgressRef = useRef(false)
 
   const updateSession = useCallback((nextSession: AuthSession | null) => {
     sessionRef.current = nextSession
@@ -25,15 +27,20 @@ export function AuthProviderBoundary({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true
-    let observedAuthEvent = false
     let unsubscribe: (() => void) | undefined
 
     const listen = async () => {
       try {
         const stopListening = await provider.onAuthStateChange((nextSession) => {
-          observedAuthEvent = true
-          if (!nextSession && !navigator.onLine && sessionRef.current) return
-          updateSession(nextSession)
+          if (!active || signOutInProgressRef.current) return
+          if (nextSession) {
+            if (signedOutRef.current) return
+            updateSession(nextSession)
+            setInitializationError(null)
+            return
+          }
+          if (sessionRef.current && !signedOutRef.current) return
+          if (signedOutRef.current) updateSession(null)
         })
         if (active) unsubscribe = stopListening
         else stopListening()
@@ -45,7 +52,13 @@ export function AuthProviderBoundary({ children }: { children: ReactNode }) {
 
       try {
         const cachedSession = await provider.getSession()
-        if (active && !observedAuthEvent) updateSession(cachedSession)
+        if (!active || signedOutRef.current || signOutInProgressRef.current) return
+        if (cachedSession) {
+          updateSession(cachedSession)
+          setInitializationError(null)
+        } else if (!sessionRef.current) {
+          updateSession(null)
+        }
       } catch (error) {
         if (active) {
           setInitializationError(error instanceof Error ? error.message : 'Could not restore the cached session.')
@@ -58,7 +71,13 @@ export function AuthProviderBoundary({ children }: { children: ReactNode }) {
     const refreshCachedSession = () => {
       void provider.getSession()
         .then((cachedSession) => {
-          if (active) updateSession(cachedSession)
+          if (!active || signedOutRef.current || signOutInProgressRef.current) return
+          if (cachedSession) {
+            updateSession(cachedSession)
+            setInitializationError(null)
+          } else if (!sessionRef.current) {
+            updateSession(null)
+          }
         })
         .catch((error: unknown) => {
           if (active) {
@@ -78,13 +97,21 @@ export function AuthProviderBoundary({ children }: { children: ReactNode }) {
 
   const signInWithPassword = useCallback(async (email: string, password: string) => {
     const result = await provider.signInWithPassword(email, password)
-    if (result.session) updateSession(result.session)
+    if (result.session) {
+      signedOutRef.current = false
+      updateSession(result.session)
+      setInitializationError(null)
+    }
     return result
   }, [provider, updateSession])
 
   const signUpWithPassword = useCallback(async (email: string, password: string) => {
     const result = await provider.signUpWithPassword(email, password)
-    if (result.session) updateSession(result.session)
+    if (result.session) {
+      signedOutRef.current = false
+      updateSession(result.session)
+      setInitializationError(null)
+    }
     return result
   }, [provider, updateSession])
 
@@ -93,9 +120,18 @@ export function AuthProviderBoundary({ children }: { children: ReactNode }) {
   ), [provider])
 
   const signOut = useCallback(async () => {
-    const result = await provider.signOut()
-    if (!result.error) updateSession(null)
-    return result
+    signOutInProgressRef.current = true
+    try {
+      const result = await provider.signOut()
+      if (!result.error) {
+        signedOutRef.current = true
+        updateSession(null)
+        setInitializationError(null)
+      }
+      return result
+    } finally {
+      signOutInProgressRef.current = false
+    }
   }, [provider, updateSession])
 
   return (
