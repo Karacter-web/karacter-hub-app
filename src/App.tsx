@@ -51,6 +51,8 @@ import type { FileSystemChange, FileSystemEntry } from './lib/fs'
 import ConsolePanel from './components/ConsolePanel'
 import type { ConsoleEntry, ConsoleLevel } from './components/ConsolePanel'
 import TerminalPanel from './components/TerminalPanel'
+import { getProjectTemplate, projectTemplates } from './lib/templates'
+import type { TemplateId } from './lib/templates'
 import './App.css'
 
 const lastProjectKey = 'karacter-hub.last-project'
@@ -254,6 +256,7 @@ function App() {
     'new-project' | 'open-project' | 'new-file' | 'rename-entry' | 'delete-entry' | 'delete-project' | null
   >(null)
   const [projectName, setProjectName] = useState('')
+  const [selectedTemplate, setSelectedTemplate] = useState<TemplateId>('vite-react')
   const [newFileName, setNewFileName] = useState('')
   const [renameName, setRenameName] = useState('')
   const [targetEntry, setTargetEntry] = useState<FileSystemEntry | null>(null)
@@ -738,8 +741,12 @@ function App() {
       setDialogError('Enter a project name without slashes.')
       return
     }
+    const template = getProjectTemplate(selectedTemplate)
     try {
       await createFolder(name)
+      for (const file of template.files) {
+        await createFile(`${name}/${file.path}`, file.contents)
+      }
       await refreshProjects()
       setProjectName('')
       await openProject(name)
@@ -1152,6 +1159,7 @@ function App() {
                 className="empty-state-button"
                 onClick={() => {
                   setProjectName('')
+                  setSelectedTemplate('vite-react')
                   setDialogError('')
                   setDialogMode('new-project')
                 }}
@@ -1192,12 +1200,12 @@ function App() {
         }
       >
         {dialogMode === 'new-project' && (
-          <DialogContent className="project-dialog-content">
+          <DialogContent className="project-dialog-content template-dialog">
             <form onSubmit={(event) => void createProject(event)}>
               <DialogHeader className="project-dialog-header">
                 <DialogTitle className="project-dialog-title">New Project</DialogTitle>
                 <DialogDescription className="project-dialog-description">
-                  Choose a name for your project. It will be saved on this device.
+                  Choose a template and name your project. Files will be saved on this device.
                 </DialogDescription>
               </DialogHeader>
               <label className="project-dialog-label" htmlFor="project-name">Project name</label>
@@ -1209,6 +1217,25 @@ function App() {
                 placeholder="my-project"
                 value={projectName}
               />
+              <div className="template-picker-label" id="template-picker-label">Template</div>
+              <div aria-labelledby="template-picker-label" className="template-list" role="radiogroup">
+                {projectTemplates.map((template) => (
+                  <button
+                    aria-checked={selectedTemplate === template.id}
+                    className={`template-option${selectedTemplate === template.id ? ' is-selected' : ''}`}
+                    key={template.id}
+                    onClick={() => setSelectedTemplate(template.id)}
+                    role="radio"
+                    type="button"
+                  >
+                    <span className="template-name">{template.name}</span>
+                    <span className="template-description">{template.description}</span>
+                  </button>
+                ))}
+                <button className="template-option template-coming-soon" disabled type="button">
+                  Import from GitHub (coming soon)
+                </button>
+              </div>
               {dialogError && <p className="dialog-error" role="alert">{dialogError}</p>}
               <DialogFooter className="project-dialog-footer">
                 <Button onClick={() => setDialogMode(null)} type="button" variant="outline">

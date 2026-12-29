@@ -1,15 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
+import { AuthError, HttpError } from './errors'
+
+export { AuthError } from './errors'
 
 export type AuthenticatedUser = {
   id: string
   email?: string
-}
-
-export class AuthError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'AuthError'
-  }
 }
 
 export async function verifyRequest(
@@ -42,6 +38,6 @@ export async function verifyRequest(
 
 export function sendError(res: VercelResponse, error: unknown, status = 500) {
   const message = error instanceof Error ? error.message : 'Internal server error'
-  const isAuthError = error instanceof AuthError
-  res.status(isAuthError ? 401 : status).json({ error: message })
+  const statusCode = error instanceof HttpError ? error.statusCode : status
+  res.status(statusCode).json({ error: message })
 }

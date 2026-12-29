@@ -115,7 +115,7 @@ export default function AccountButton() {
           <DialogHeader className="project-dialog-header">
             <DialogTitle className="project-dialog-title">Account</DialogTitle>
             <DialogDescription className="project-dialog-description" id="account-description">
-              Sign in to unlock future cloud features. Local editing and projects never require an account.
+              Manage your Karacter Hub account and session. Your projects and files remain on this device.
             </DialogDescription>
           </DialogHeader>
 

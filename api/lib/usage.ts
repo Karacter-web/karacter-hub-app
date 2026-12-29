@@ -1,94 +1,42 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { UsageLimitError } from './errors'
 
-const DAILY_COMMAND_CAP = 100
-const DAILY_SANDBOX_SECONDS_CAP = 3600
+export const DAILY_COMMAND_CAP = 100
+export const DAILY_SANDBOX_SECONDS_CAP = 3600
 
-export type UsageRow = {
-  user_id: string
-  day: string
-  sandbox_seconds: number
-  commands: number
-}
-
-export async function checkDailyLimits(
+export async function consumeUsage(
   supabase: SupabaseClient,
   userId: string,
-): Promise<{ allowed: boolean; reason?: string }> {
-  const today = new Date().toISOString().slice(0, 10)
-
-  const { data, error } = await supabase
-    .from('usage')
-    .select('sandbox_seconds, commands')
-    .eq('user_id', userId)
-    .eq('day', today)
-    .maybeSingle()
-
-  if (error) {
-    throw error
+  commands: number,
+  seconds: number,
+): Promise<boolean> {
+  if (
+    !Number.isInteger(commands) ||
+    !Number.isInteger(seconds) ||
+    commands < 0 ||
+    seconds < 0
+  ) {
+    throw new Error('Usage increments must be non-negative integers.')
   }
 
-  const commands = data?.commands ?? 0
-  const sandboxSeconds = data?.sandbox_seconds ?? 0
+  const { data, error } = await supabase.rpc('consume_usage', {
+    p_user: userId,
+    p_commands: commands,
+    p_seconds: seconds,
+    p_max_commands: DAILY_COMMAND_CAP,
+    p_max_seconds: DAILY_SANDBOX_SECONDS_CAP,
+  })
 
-  if (commands >= DAILY_COMMAND_CAP) {
-    return { allowed: false, reason: 'Daily command limit reached' }
-  }
-  if (sandboxSeconds >= DAILY_SANDBOX_SECONDS_CAP) {
-    return { allowed: false, reason: 'Daily sandbox time limit reached' }
-  }
-
-  return { allowed: true }
+  if (error) throw error
+  return data === true
 }
 
-export async function recordCommand(
+export async function requireUsage(
   supabase: SupabaseClient,
   userId: string,
-): Promise<void> {
-  const today = new Date().toISOString().slice(0, 10)
-
-  const { data: existing } = await supabase
-    .from('usage')
-    .select('commands')
-    .eq('user_id', userId)
-    .eq('day', today)
-    .maybeSingle()
-
-  if (existing) {
-    await supabase
-      .from('usage')
-      .update({ commands: (existing.commands ?? 0) + 1 })
-      .eq('user_id', userId)
-      .eq('day', today)
-  } else {
-    await supabase
-      .from('usage')
-      .insert({ user_id: userId, day: today, sandbox_seconds: 0, commands: 1 })
-  }
-}
-
-export async function recordSandboxTime(
-  supabase: SupabaseClient,
-  userId: string,
+  commands: number,
   seconds: number,
 ): Promise<void> {
-  const today = new Date().toISOString().slice(0, 10)
-
-  const { data: existing } = await supabase
-    .from('usage')
-    .select('sandbox_seconds')
-    .eq('user_id', userId)
-    .eq('day', today)
-    .maybeSingle()
-
-  if (existing) {
-    await supabase
-      .from('usage')
-      .update({ sandbox_seconds: (existing.sandbox_seconds ?? 0) + seconds })
-      .eq('user_id', userId)
-      .eq('day', today)
-  } else {
-    await supabase
-      .from('usage')
-      .insert({ user_id: userId, day: today, sandbox_seconds: seconds, commands: 0 })
-  }
+  const allowed = await consumeUsage(supabase, userId, commands, seconds)
+  if (!allowed) throw new UsageLimitError('Daily usage limit reached.')
 }

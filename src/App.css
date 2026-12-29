@@ -1527,3 +1527,120 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+.auth-screen {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  background: #101114;
+  padding: 24px 16px;
+}
+
+.auth-screen-card {
+  width: min(100%, 420px);
+  border: 1px solid var(--shell-border);
+  border-radius: 16px;
+  background: #191a1e;
+  padding: 28px;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 35%);
+}
+
+.auth-screen-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 28px;
+  color: var(--shell-text);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+
+.auth-screen-brand .brand-mark {
+  width: 30px;
+  height: 30px;
+}
+
+.auth-screen-card h1 {
+  margin: 0;
+  color: var(--shell-text);
+  font-size: 24px;
+  font-weight: 620;
+  letter-spacing: -0.04em;
+}
+
+.auth-screen-description {
+  margin: 10px 0 22px;
+  color: var(--shell-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.auth-screen-offline {
+  margin: 18px 0 0;
+  color: var(--shell-subtle);
+  font-size: 11px;
+  text-align: center;
+}
+
+.template-dialog {
+  width: min(calc(100vw - 32px), 480px);
+}
+
+.template-picker-label {
+  margin: 20px 0 8px;
+  color: #c8c9d0;
+  font-size: 12px;
+}
+
+.template-list {
+  display: grid;
+  gap: 8px;
+}
+
+.template-option {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  border: 1px solid #35363e;
+  border-radius: 8px;
+  background: #111215;
+  padding: 10px 12px;
+  color: var(--shell-text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.template-option:hover:not(:disabled),
+.template-option.is-selected {
+  border-color: #a78bfa;
+  background: #2a2438;
+}
+
+.template-option:focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 2px;
+}
+
+.template-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.template-name {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.template-description {
+  color: #999ba5;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.template-coming-soon {
+  margin-top: 2px;
+}

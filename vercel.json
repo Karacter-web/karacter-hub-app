@@ -22,5 +22,10 @@
         }
       ]
     }
-  ]
+  ],
+  "functions": {
+    "api/exec/index.ts": {
+      "maxDuration": 300
+    }
+  }
 }
